@@ -6,6 +6,7 @@
 
 import pandas as pd
 import streamlit as st
+import plotly.express as px
 from sklearn.ensemble import HistGradientBoostingClassifier
 from sklearn.model_selection import train_test_split
 from sklearn.metrics import roc_auc_score
@@ -80,16 +81,69 @@ if page == "Overview":
     c3.metric("30-Day Readmission Rate", f"{ok['readmitted_30d'].mean()*100:.2f}%")
     c4.metric("Average Stay (days)", f"{df['time_in_hospital'].mean():.1f}")
 
-    st.subheader("Readmission rate (%) by age group")
-    st.bar_chart(ok.groupby("age")["readmitted_30d"].mean() * 100)
+    # Chart 1: bar chart - readmission by age group
+    left, right = st.columns(2)
+    with left:
+        st.subheader("Readmission rate by age group")
+        age_data = (ok.groupby("age")["readmitted_30d"].mean() * 100).reset_index()
+        age_data.columns = ["Age group", "Readmission rate (%)"]
+        fig = px.bar(age_data, x="Age group", y="Readmission rate (%)",
+                     color="Readmission rate (%)", color_continuous_scale="Blues")
+        st.plotly_chart(fig, use_container_width=True)
 
-    st.subheader("Readmission rate (%) by prior admissions")
-    prior = ok.copy()
-    prior["prior_group"] = pd.cut(
-        prior["number_inpatient"], bins=[-1, 0, 1, 2, 100],
-        labels=["0", "1", "2", "3+"]
-    )
-    st.bar_chart(prior.groupby("prior_group", observed=True)["readmitted_30d"].mean() * 100)
+    # Chart 2: line chart - readmission by prior admissions
+    with right:
+        st.subheader("Readmission rate by prior admissions")
+        prior = ok.copy()
+        prior["prior_group"] = pd.cut(
+            prior["number_inpatient"], bins=[-1, 0, 1, 2, 100],
+            labels=["0", "1", "2", "3+"]
+        )
+        prior_data = (prior.groupby("prior_group", observed=True)["readmitted_30d"]
+                      .mean() * 100).reset_index()
+        prior_data.columns = ["Prior admissions", "Readmission rate (%)"]
+        fig = px.line(prior_data, x="Prior admissions",
+                      y="Readmission rate (%)", markers=True)
+        fig.update_traces(line_color="#d62728", line_width=3)
+        st.plotly_chart(fig, use_container_width=True)
+
+    # Chart 3: donut chart - patients by gender
+    # Chart 4: histogram - hospital stay distribution
+    left, right = st.columns(2)
+    with left:
+        st.subheader("Encounters by gender")
+        gender_data = df["gender"].value_counts().reset_index()
+        gender_data.columns = ["Gender", "Encounters"]
+        fig = px.pie(gender_data, names="Gender", values="Encounters", hole=0.45)
+        st.plotly_chart(fig, use_container_width=True)
+
+    with right:
+        st.subheader("Hospital stay distribution (days)")
+        fig = px.histogram(df, x="time_in_hospital", nbins=14,
+                           color_discrete_sequence=["#2ca02c"])
+        fig.update_layout(xaxis_title="Days in hospital", yaxis_title="Encounters")
+        st.plotly_chart(fig, use_container_width=True)
+
+    # Chart 5: horizontal bar - readmission by race
+    # Chart 6: area chart - encounters by number of medications
+    left, right = st.columns(2)
+    with left:
+        st.subheader("Readmission rate by race")
+        race_data = (ok.groupby("race")["readmitted_30d"].mean() * 100).reset_index()
+        race_data.columns = ["Race", "Readmission rate (%)"]
+        race_data = race_data.sort_values("Readmission rate (%)")
+        fig = px.bar(race_data, x="Readmission rate (%)", y="Race",
+                     orientation="h", color="Readmission rate (%)",
+                     color_continuous_scale="Oranges")
+        st.plotly_chart(fig, use_container_width=True)
+
+    with right:
+        st.subheader("Encounters by number of medications")
+        med_data = df["num_medications"].value_counts().sort_index().reset_index()
+        med_data.columns = ["Medications", "Encounters"]
+        fig = px.area(med_data, x="Medications", y="Encounters")
+        st.plotly_chart(fig, use_container_width=True)
+
     st.info("Insight: Patients admitted 3 or more times before have the "
             "highest readmission risk. Focus on them first.")
 
@@ -97,29 +151,111 @@ if page == "Overview":
 # ---------------- Page 2: Analysis ----------------
 elif page == "Analysis":
     st.title("Data Analysis - Key Findings")
-    st.write("These findings come from 25 SQL analysis queries on MySQL. "
-             "The same results are shown here as charts.")
+    st.write("These findings come from industry-level SQL queries on MySQL "
+             "(CTEs, window functions, JOINs and views). "
+             "Each chart below uses a different graph style and parameter.")
 
-    st.subheader("1) Emergency visit history and risk")
+    # 1) Column chart - emergency history
+    st.subheader("1) Emergency visit history and risk (column chart)")
     em = ok.copy()
     em["em_group"] = pd.cut(
         em["number_emergency"], bins=[-1, 0, 2, 100], labels=["0", "1-2", "3+"]
     )
-    st.bar_chart(em.groupby("em_group", observed=True)["readmitted_30d"].mean() * 100)
+    em_data = (em.groupby("em_group", observed=True)["readmitted_30d"]
+               .mean() * 100).reset_index()
+    em_data.columns = ["Prior emergency visits", "Readmission rate (%)"]
+    fig = px.bar(em_data, x="Prior emergency visits", y="Readmission rate (%)",
+                 color="Prior emergency visits", text_auto=".1f")
+    st.plotly_chart(fig, use_container_width=True)
     st.write("Patients with 3+ prior emergency visits have a readmission "
              "rate of about 25%, compared to about 11% for patients with none.")
 
-    st.subheader("2) Insulin dose change and risk")
-    st.bar_chart(ok.groupby("insulin")["readmitted_30d"].mean() * 100)
-    st.write("Patients whose insulin dose was decreased (Down) show the highest risk.")
+    # 2) Horizontal bar - insulin, and 3) donut - A1C testing share
+    left, right = st.columns(2)
+    with left:
+        st.subheader("2) Insulin dose change and risk (horizontal bar)")
+        ins_data = (ok.groupby("insulin")["readmitted_30d"].mean() * 100).reset_index()
+        ins_data.columns = ["Insulin", "Readmission rate (%)"]
+        ins_data = ins_data.sort_values("Readmission rate (%)")
+        fig = px.bar(ins_data, x="Readmission rate (%)", y="Insulin",
+                     orientation="h", color="Insulin")
+        st.plotly_chart(fig, use_container_width=True)
+        st.write("Patients whose insulin dose was decreased (Down) "
+                 "show the highest risk.")
 
-    st.subheader("3) A1C test done or not")
-    a1c = ok.copy()
-    a1c["a1c_done"] = (a1c["A1Cresult"] != "Unknown").map(
-        {True: "Test done", False: "Test not done"})
-    st.bar_chart(a1c.groupby("a1c_done")["readmitted_30d"].mean() * 100)
-    st.write("83% of patients have no A1C test record. "
-             "This is a data quality problem the hospital should fix.")
+    with right:
+        st.subheader("3) A1C testing coverage (donut chart)")
+        a1c = ok.copy()
+        a1c["a1c_done"] = (a1c["A1Cresult"] != "Unknown").map(
+            {True: "Test done", False: "Test not done"})
+        a1c_data = a1c["a1c_done"].value_counts().reset_index()
+        a1c_data.columns = ["A1C status", "Encounters"]
+        fig = px.pie(a1c_data, names="A1C status", values="Encounters", hole=0.45,
+                     color_discrete_sequence=["#d62728", "#2ca02c"])
+        st.plotly_chart(fig, use_container_width=True)
+        st.write("83% of patients have no A1C test record. "
+                 "This is a data quality problem the hospital should fix.")
+
+    # 4) Treemap - department size, colour = readmission rate
+    st.subheader("4) Department size and risk (treemap)")
+    st.write("Box size = number of encounters, colour = readmission rate.")
+    dept = ok[ok["medical_specialty"] != "Unknown"].copy()
+    dept_data = dept.groupby("medical_specialty").agg(
+        encounters=("encounter_id", "count"),
+        rate=("readmitted_30d", "mean")).reset_index()
+    dept_data["rate"] = dept_data["rate"] * 100
+    dept_data = dept_data[dept_data["encounters"] >= 1000]
+    fig = px.treemap(dept_data, path=["medical_specialty"], values="encounters",
+                     color="rate", color_continuous_scale="RdYlGn_r",
+                     labels={"rate": "Readmission rate (%)"})
+    st.plotly_chart(fig, use_container_width=True)
+
+    # 5) Bubble scatter - medications vs stay, bubble = encounters
+    st.subheader("5) Medications vs hospital stay (bubble chart)")
+    bubble = ok.groupby("num_medications").agg(
+        encounters=("encounter_id", "count"),
+        avg_stay=("time_in_hospital", "mean"),
+        rate=("readmitted_30d", "mean")).reset_index()
+    bubble["rate"] = bubble["rate"] * 100
+    bubble = bubble[bubble["encounters"] >= 200]
+    fig = px.scatter(bubble, x="num_medications", y="avg_stay",
+                     size="encounters", color="rate",
+                     labels={"num_medications": "Number of medications",
+                             "avg_stay": "Average stay (days)",
+                             "rate": "Readmission rate (%)"})
+    st.plotly_chart(fig, use_container_width=True)
+
+    # 6) Heatmap - age group x emergency history
+    st.subheader("6) Age group x emergency history (heatmap)")
+    heat = em.groupby(["age", "em_group"], observed=True)["readmitted_30d"].mean() * 100
+    heat = heat.reset_index().pivot(index="age", columns="em_group",
+                                    values="readmitted_30d")
+    fig = px.imshow(heat, text_auto=".0f", color_continuous_scale="Reds",
+                    labels=dict(x="Prior emergency visits", y="Age group",
+                                color="Readmission rate (%)"))
+    st.plotly_chart(fig, use_container_width=True)
+
+    # 7) Box plot - stay days for readmitted vs not readmitted
+    st.subheader("7) Stay days: readmitted vs not readmitted (box plot)")
+    box_data = ok.copy()
+    box_data["outcome"] = box_data["readmitted_30d"].map(
+        {1: "Readmitted in 30 days", 0: "Not readmitted"})
+    fig = px.box(box_data.sample(8000, random_state=42),
+                 x="outcome", y="time_in_hospital", color="outcome")
+    fig.update_layout(yaxis_title="Days in hospital", xaxis_title="")
+    st.plotly_chart(fig, use_container_width=True)
+
+    # 8) Funnel - patient risk segments
+    st.subheader("8) Patient risk segments (funnel chart)")
+    seg = ok.copy()
+    seg["segment"] = pd.cut(seg["number_inpatient"] + seg["number_emergency"],
+                            bins=[-1, 0, 2, 100],
+                            labels=["Low risk", "Medium risk", "High risk"])
+    seg_data = seg["segment"].value_counts().reindex(
+        ["Low risk", "Medium risk", "High risk"]).reset_index()
+    seg_data.columns = ["Risk segment", "Encounters"]
+    fig = px.funnel(seg_data, x="Encounters", y="Risk segment")
+    st.plotly_chart(fig, use_container_width=True)
 
     st.subheader("Example SQL query (MySQL)")
     st.code(
@@ -285,7 +421,11 @@ elif page == "Ask AI (Text-to-SQL)":
                    "GROUP BY age ORDER BY readmission_rate DESC;")
             result = (ok.groupby("age")["readmitted_30d"].mean() * 100).sort_values(ascending=False)
             st.code(sql, language="sql")
-            st.bar_chart(result)
+            chart_data = result.reset_index()
+            chart_data.columns = ["Age group", "Readmission rate (%)"]
+            st.plotly_chart(px.line(chart_data, x="Age group",
+                                    y="Readmission rate (%)", markers=True),
+                            use_container_width=True)
             st.write(f"Highest risk age group: **{result.index[0]}** "
                      f"at **{result.iloc[0]:.2f}%**.")
 
@@ -310,7 +450,11 @@ elif page == "Ask AI (Text-to-SQL)":
                    "GROUP BY gender;")
             result = ok.groupby("gender")["readmitted_30d"].mean() * 100
             st.code(sql, language="sql")
-            st.bar_chart(result)
+            chart_data = result.reset_index()
+            chart_data.columns = ["Gender", "Readmission rate (%)"]
+            st.plotly_chart(px.pie(chart_data, names="Gender",
+                                   values="Readmission rate (%)", hole=0.45),
+                            use_container_width=True)
             st.write("Readmission rates are almost the same for both genders.")
 
 
